@@ -13,6 +13,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     UnitOfElectricPotential,
     UnitOfEnergy,
@@ -21,10 +22,11 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DEFAULT_PACK_KWH, SIGNAL_UPDATE, SYSTEM_UNIQUE_ID
+from .const import DEFAULT_PACK_KWH, DOMAIN, SIGNAL_UPDATE, SYSTEM_UNIQUE_ID
 from .coordinator import ZendureConfigEntry, ZendureCoordinator
 from .entity import ZendureEntity, ZendurePackEntity
 from .system import async_setup_system_sensors
@@ -79,6 +81,20 @@ DEVICE_SENSORS: tuple[ZendureSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=_deci_kelvin,
     ),
+    ZendureSensorDescription(
+        key="BatVolt", name="Batteriespannung",
+        device_class=SensorDeviceClass.VOLTAGE,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_centi,
+    ),
+    ZendureSensorDescription(
+        key="rssi", name="WLAN-Signal",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        **_DIAG,
+    ),
     ZendureSensorDescription(key="packNum", name="Anzahl Packs", **_DIAG),
     ZendureSensorDescription(key="packState", name="Packstatus", **_DIAG),
     ZendureSensorDescription(key="acStatus", name="AC-Status", **_DIAG),
@@ -86,10 +102,7 @@ DEVICE_SENSORS: tuple[ZendureSensorDescription, ...] = (
     ZendureSensorDescription(key="pvStatus", name="PV-Status", **_DIAG),
     ZendureSensorDescription(key="gridState", name="Netzstatus", **_DIAG),
     ZendureSensorDescription(key="faultLevel", name="Fehlerlevel", **_DIAG),
-    ZendureSensorDescription(
-        key="smartMode", name="Smart Mode",
-        value_fn=lambda v: "An" if v else "Aus", **_DIAG,
-    ),
+    ZendureSensorDescription(key="smartMode", name="Smart Mode", **_DIAG),
 )
 
 PACK_SENSORS: tuple[ZendureSensorDescription, ...] = (
@@ -208,6 +221,20 @@ class ZendurePackPowerSensor(ZendureEntity, SensorEntity):
         return round(sum(values)) if values else None
 
 
+def _remove_unreported(
+    hass: HomeAssistant, sn: str, props: dict[str, Any], descriptions: tuple
+) -> None:
+    """Sensoren, die das Gerät nicht mehr meldet, werden aus dem Entitätsregister entfernt,
+    damit sie nicht als 'Nicht verfügbar' stehen bleiben."""
+    registry = er.async_get(hass)
+    for desc in descriptions:
+        if desc.key in props:
+            continue
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{sn}_{desc.key}")
+        if entity_id:
+            registry.async_remove(entity_id)
+
+
 class ZendureRemainingCapacitySensor(ZendureEntity, SensorEntity):
     """Restkapazität des Geräts in kWh (Summe Kapazität x SoC je Pack)."""
 
@@ -278,6 +305,7 @@ async def async_setup_entry(
 
     # Nur Sensoren anlegen, deren Property das Gerät tatsächlich meldet
     props = coordinator.data["properties"]
+    _remove_unreported(hass, coordinator.sn, props, DEVICE_SENSORS)
     async_add_entities(
         ZendureSensor(coordinator, d) for d in DEVICE_SENSORS if d.key in props
     )
