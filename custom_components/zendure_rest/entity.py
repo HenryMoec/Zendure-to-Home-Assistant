@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.const import CONF_HOST
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -25,6 +26,7 @@ class ZendureEntity(CoordinatorEntity[ZendureCoordinator]):
             model=coordinator.data.get("product"),
             name=coordinator.config_entry.title,
             serial_number=coordinator.sn,
+            configuration_url=f"http://{coordinator.config_entry.data[CONF_HOST]}",
         )
 
     @property

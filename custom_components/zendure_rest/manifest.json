@@ -9,7 +9,7 @@
   "issue_tracker": "https://github.com/HenryMoec/Zendure-to-Home-Assistant/issues",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.3.5",
+  "version": "0.3.6",
   "zeroconf": [
     {
       "type": "_zendure._tcp.local."

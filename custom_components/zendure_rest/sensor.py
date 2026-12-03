@@ -21,6 +21,7 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
 )
+from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -235,6 +236,24 @@ def _remove_unreported(
             registry.async_remove(entity_id)
 
 
+class ZendureHostSensor(ZendureEntity, SensorEntity):
+    """IP-Adresse des Geräts, mit der die Integration es erreicht."""
+
+    _attr_name = "IP-Adresse"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: ZendureCoordinator) -> None:
+        super().__init__(coordinator, "ipAddress")
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.config_entry.data[CONF_HOST]
+
+
 class ZendureRemainingCapacitySensor(ZendureEntity, SensorEntity):
     """Restkapazität des Geräts in kWh (Summe Kapazität x SoC je Pack)."""
 
@@ -309,6 +328,7 @@ async def async_setup_entry(
     async_add_entities(
         ZendureSensor(coordinator, d) for d in DEVICE_SENSORS if d.key in props
     )
+    async_add_entities([ZendureHostSensor(coordinator)])
     if "packInputPower" in props or "outputPackPower" in props:
         async_add_entities([ZendureBatteryPowerSensor(coordinator)])
 
