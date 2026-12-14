@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.const import CONF_HOST
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -49,14 +50,27 @@ class ZendurePackEntity(CoordinatorEntity[ZendureCoordinator]):
         self._key = key
         self._attr_unique_id = f"{pack_sn}_{key}"
         pack = coordinator.data["packs"].get(pack_sn, {})
-        self._attr_device_info = DeviceInfo(
+
+        # "via_device" in DeviceInfo ist veraltet (endet mit HA 2027.8).
+        # Stattdessen das Hauptgerät in der Device Registry nachschlagen bzw. anlegen
+        # und das Pack-Gerät direkt mit "via_device_id" registrieren.
+        registry = dr.async_get(coordinator.hass)
+        entry_id = coordinator.config_entry.entry_id
+        main_device = registry.async_get_or_create(
+            config_entry_id=entry_id,
+            identifiers={(DOMAIN, coordinator.sn)},
+        )
+        registry.async_get_or_create(
+            config_entry_id=entry_id,
             identifiers={(DOMAIN, pack_sn)},
             manufacturer="Zendure",
             model=str(pack.get("packType", "Batteriepack")),
             name=f"Pack {pack_sn[-4:]}",
             serial_number=pack_sn,
-            via_device=(DOMAIN, coordinator.sn),
+            via_device_id=main_device.id,
         )
+        # Das Gerät existiert jetzt; die Entität verknüpft sich nur über die Identifier.
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, pack_sn)})
 
     @property
     def raw(self) -> Any:
